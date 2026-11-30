@@ -1,0 +1,23 @@
+# Kernel module build outputs
+*.o
+*.ko
+*.mod
+*.mod.c
+*.cmd
+.*.cmd
+*.a
+*.order
+Module.symvers
+.tmp_versions/
+
+# Images, rootfs and build dirs
+*.img
+*.cpio
+*.cpio.gz
+*.dtb
+build/
+out/
+
+# Editors
+*.swp
+.vscode/
