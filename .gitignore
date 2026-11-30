@@ -21,3 +21,6 @@ out/
 # Editors
 *.swp
 .vscode/
+
+# Machine-local settings
+qemu/local.conf
