@@ -30,6 +30,33 @@ KBUILD=../build/arm64 qemu/run-qemu.sh          # Ctrl-a x to quit
 | `qemu/mk-initramfs.sh` | Minimal initramfs from a static aarch64 BusyBox: mounts proc, sys, devtmpfs, debugfs, tracefs, then a shell on the console. `EXTRA_DIR` adds files (modules, test programs). |
 | `qemu/run-qemu.sh` | `qemu-system-aarch64 -M virt`, Cortex-A72 (TCG) or the host CPU (KVM), console on `ttyAMA0`. `-g` waits for GDB, `-b` runs QEMU in the background, `-d FILE` dumps the generated device tree. Settings via environment or `qemu/local.conf`; `-h` lists them all. |
 
+## Out-of-tree modules
+
+Each module under `modules/` builds against a kernel build directory that was built with modules (it needs `Module.symvers`), using the same compiler as the kernel:
+
+```sh
+cd modules/hello
+make KDIR=../../../build/arm64          # or export KBUILD, as for run-qemu.sh
+make KDIR=../../../build/arm64 install  # modules_install into qemu/out/extra
+```
+
+`install` puts the module under `qemu/out/extra/lib/modules/<release>/updates/` and runs `depmod`, so `modprobe` works in the guest. Rebuild the initramfs with that tree and boot it:
+
+```sh
+EXTRA_DIR=qemu/out/extra qemu/mk-initramfs.sh     # overwrites qemu/out/initramfs.cpio.gz
+KBUILD=../build/arm64 qemu/run-qemu.sh
+# in the guest:
+modprobe hello name=qemu repeat=2                 # or insmod /lib/modules/$(uname -r)/updates/hello.ko
+cat /sys/module/hello/parameters/name
+rmmod hello
+```
+
+| Module | What it shows |
+|---|---|
+| `modules/hello` | `module_init`/`module_exit`, `pr_fmt`, module parameters (`name`, `repeat`) visible under `/sys/module/hello/parameters/` |
+
+Loading any out-of-tree module taints the kernel (`O` flag); this is expected.
+
 ## Debug the kernel with GDB
 
 Build with debug info and the kernel's GDB helpers, and boot with `nokaslr` so the addresses in `vmlinux` match the running kernel:
