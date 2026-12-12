@@ -7,16 +7,26 @@
  * moves within it. Opening with O_TRUNC empties it and O_APPEND writes
  * at its end. The ioctls in echobuf.h clear it, resize it and report
  * statistics. There is one buffer, shared by every open file.
+ *
+ * debugfs (/sys/kernel/debug/echobuf/):
+ *   state        length, counters and a hex dump of the buffer
+ *   fail_writes  when set (Y/1), every write() fails with -EIO, to
+ *                exercise the error path in user space
+ *
+ * pr_debug() traces open, read, write and ioctl; enable it with dynamic
+ * debug, e.g. echobuf.dyndbg=+p on insmod/modprobe.
  */
 
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
+#include <linux/debugfs.h>
 #include <linux/fs.h>
 #include <linux/miscdevice.h>
 #include <linux/minmax.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/printk.h>
+#include <linux/seq_file.h>
 #include <linux/string.h>
 #include <linux/uaccess.h>
 
@@ -37,9 +47,13 @@ struct echobuf {
 };
 
 static struct echobuf eb;
+static struct dentry *echobuf_debugfs;
+static bool fail_writes;
 
 static int echobuf_open(struct inode *inode, struct file *file)
 {
+	pr_debug("open, flags %#x\n", file->f_flags);
+
 	if ((file->f_flags & O_TRUNC) && (file->f_mode & FMODE_WRITE)) {
 		mutex_lock(&eb.lock);
 		memset(eb.data, 0, eb.len);
@@ -69,6 +83,11 @@ static ssize_t echobuf_write(struct file *file, const char __user *ubuf,
 			     size_t count, loff_t *ppos)
 {
 	ssize_t ret;
+
+	if (READ_ONCE(fail_writes)) {
+		pr_debug("write %zu bytes: failing on request\n", count);
+		return -EIO;
+	}
 
 	mutex_lock(&eb.lock);
 	if (file->f_flags & O_APPEND)
@@ -143,6 +162,8 @@ static long echobuf_ioctl(struct file *file, unsigned int cmd,
 {
 	void __user *argp = (void __user *)arg;
 
+	pr_debug("ioctl %#x\n", cmd);
+
 	switch (cmd) {
 	case ECHOBUF_IOC_CLEAR:
 		mutex_lock(&eb.lock);
@@ -159,6 +180,32 @@ static long echobuf_ioctl(struct file *file, unsigned int cmd,
 	default:
 		return -ENOTTY;
 	}
+}
+
+static int echobuf_state_show(struct seq_file *s, void *unused)
+{
+	mutex_lock(&eb.lock);
+	seq_printf(s, "len:           %zu\n", eb.len);
+	seq_printf(s, "size:          %d\n", ECHOBUF_SIZE);
+	seq_printf(s, "bytes_read:    %llu\n", eb.bytes_read);
+	seq_printf(s, "bytes_written: %llu\n", eb.bytes_written);
+	seq_hex_dump(s, "", DUMP_PREFIX_OFFSET, 16, 1, eb.data, eb.len, true);
+	mutex_unlock(&eb.lock);
+
+	return 0;
+}
+DEFINE_SHOW_ATTRIBUTE(echobuf_state);
+
+/*
+ * debugfs return values are not checked: debugfs is optional, and its
+ * functions accept the error pointer a failed call returns.
+ */
+static void echobuf_debugfs_init(void)
+{
+	echobuf_debugfs = debugfs_create_dir("echobuf", NULL);
+	debugfs_create_file("state", 0444, echobuf_debugfs, NULL,
+			    &echobuf_state_fops);
+	debugfs_create_bool("fail_writes", 0644, echobuf_debugfs, &fail_writes);
 }
 
 static const struct file_operations echobuf_fops = {
@@ -190,6 +237,8 @@ static int __init echobuf_init(void)
 		return ret;
 	}
 
+	echobuf_debugfs_init();
+
 	pr_info("registered /dev/%s, minor %d\n", echobuf_misc.name,
 		echobuf_misc.minor);
 	return 0;
@@ -197,6 +246,7 @@ static int __init echobuf_init(void)
 
 static void __exit echobuf_exit(void)
 {
+	debugfs_remove(echobuf_debugfs);
 	misc_deregister(&echobuf_misc);
 }
 

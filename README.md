@@ -29,6 +29,19 @@ KBUILD=../build/arm64 qemu/run-qemu.sh          # Ctrl-a x to quit
 |---|---|
 | `qemu/mk-initramfs.sh` | Minimal initramfs from a static aarch64 BusyBox: mounts proc, sys, devtmpfs, debugfs, tracefs, then a shell on the console. `EXTRA_DIR` adds files (modules, test programs). |
 | `qemu/run-qemu.sh` | `qemu-system-aarch64 -M virt`, Cortex-A72 (TCG) or the host CPU (KVM), console on `ttyAMA0`. `-g` waits for GDB, `-b` runs QEMU in the background, `-d FILE` dumps the generated device tree. Settings via environment or `qemu/local.conf`; `-h` lists them all. |
+| `qemu/lab.config` | Config fragment for a lab kernel (see below) |
+
+### Lab kernel
+
+For module work, debugging and tracing, `qemu/lab.config` adds to the arm64 defconfig: debug info and the GDB helpers, dynamic debug, the function and function_graph tracers, and the runtime checks from `Documentation/process/submit-checklist.rst` (lockdep, sleeping in atomic context, kmemleak). It boots several times slower under TCG than a plain defconfig.
+
+```sh
+cd linux
+make O=../build/arm64-lab ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
+scripts/kconfig/merge_config.sh -m -O ../build/arm64-lab ../build/arm64-lab/.config ../kernel-lab/qemu/lab.config
+make O=../build/arm64-lab ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+make O=../build/arm64-lab ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image modules scripts_gdb
+```
 
 ## Out-of-tree modules
 
@@ -54,7 +67,7 @@ rmmod hello
 | Module | What it shows |
 |---|---|
 | `modules/hello` | `module_init`/`module_exit`, `pr_fmt`, module parameters (`name`, `repeat`) visible under `/sys/module/hello/parameters/` |
-| `modules/echobuf` | Misc character device `/dev/echobuf`: a 4 KiB buffer with file semantics (`read`/`write`/`llseek`, `O_TRUNC`, `O_APPEND`), three ioctls (`CLEAR`, `SET_LEN`, `GET_STATS`) declared in a header shared with user space, and a static test program installed as `echobuf-test` |
+| `modules/echobuf` | Misc character device `/dev/echobuf`: a 4 KiB buffer with file semantics (`read`/`write`/`llseek`, `O_TRUNC`, `O_APPEND`), three ioctls (`CLEAR`, `SET_LEN`, `GET_STATS`) declared in a header shared with user space, a static test program installed as `echobuf-test`, debugfs files under `/sys/kernel/debug/echobuf/` (`state` with a hex dump, `fail_writes` to force `-EIO`) and `pr_debug` traces for dynamic debug (`modprobe echobuf dyndbg=+p`) |
 
 Loading any out-of-tree module taints the kernel (`O` flag); this is expected.
 
