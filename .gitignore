@@ -10,6 +10,9 @@
 Module.symvers
 .tmp_versions/
 
+# User-space test binaries
+modules/*/test/*-test
+
 # Images, rootfs and build dirs
 *.img
 *.cpio

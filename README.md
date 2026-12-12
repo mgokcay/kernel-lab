@@ -54,6 +54,7 @@ rmmod hello
 | Module | What it shows |
 |---|---|
 | `modules/hello` | `module_init`/`module_exit`, `pr_fmt`, module parameters (`name`, `repeat`) visible under `/sys/module/hello/parameters/` |
+| `modules/echobuf` | Misc character device `/dev/echobuf`: a 4 KiB buffer with file semantics (`read`/`write`/`llseek`, `O_TRUNC`, `O_APPEND`), three ioctls (`CLEAR`, `SET_LEN`, `GET_STATS`) declared in a header shared with user space, and a static test program installed as `echobuf-test` |
 
 Loading any out-of-tree module taints the kernel (`O` flag); this is expected.
 
